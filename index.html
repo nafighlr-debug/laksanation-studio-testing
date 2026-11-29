@@ -208,26 +208,49 @@ for(let m of records){assert();let id=m.id,hash=await digest15(canon15(m)),old=m
 // Pull only outside an active editor; never replace unsaved local changes.
 if(pull&&!activeId){for(let r of remote.values()){assert();if(activeId)break;let m=validProject(structuredClone(r.content));if(meta[m.id]&&!library.has(m.id))continue; // local deletion: do not resurrect
 if(library.has(m.id)){conflicts.push(m.name);continue}library.set(m.id,m);await persistLocal15();meta[m.id]={rid:r.id,version:r.version,hash:await digest15(canon15(m))};await saveMeta();changed=true}}
-let hidden=Object.keys(meta).filter(id=>!library.has(id));if(changed&&!activeId&&tab!=='profile'&&tab!=='create')render();syncLabel15(conflicts.length?'Konflik/perubahan cloud: '+conflicts.join(', ')+' — data lokal tidak ditimpa':hidden.length?'Sinkronisasi selesai; '+hidden.length+' penghapusan lokal belum diterapkan ke cloud':'Sinkronisasi modul lokal selesai');}
+let hidden=Object.keys(meta).filter(id=>!library.has(id));if(changed&&!activeId&&tab!=='profile'&&tab!=='create')render();syncLabel15(conflicts.length?'Konflik/perubahan cloud: '+conflicts.join(', ')+' — data lokal tidak ditimpa':hidden.length?'Materi tersinkron; '+hidden.length+' penghapusan hanya lokal (cloud belum dihapus)':'Sinkronisasi modul lokal selesai');}
 const enterBase15=enter14;enter14=async function(user){if(account14===user.id&&initialized)return;await enterBase15(user);sync15Leaving=false;sync15Meta=null;await requestSync15(true)};
 const leaveBase15=leave14;leave14=async function(){sync15Leaving=true;clearTimeout(sync15Timer);await sync15Job.catch(()=>{});sync15Meta=null;await leaveBase15()};
 const renderBase15=render;render=function(){renderBase15();if(!initialized||!account14)return;let v=$('view');if(!v)return;let n=document.createElement('div');n.className='panel';n.style.cssText='padding:10px 14px;margin:0 0 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap';n.innerHTML='<span id="syncStatus15" role="status" style="flex:1;min-width:120px;font-size:12px;overflow-wrap:anywhere">Cloud — sinkronisasi modul</span><button id="syncNow15" type="button">Sinkronkan</button>';v.prepend(n);n.querySelector('button').onclick=async()=>{if(activeId){await flushSave();await requestSync15(false);toast('Untuk mengambil perubahan perangkat lain, buka Beranda lalu Sinkronkan.')}else await requestSync15(true)}};
 
 
 
-// V0.15.1: owner-filtered Realtime notifications, coalesced sync, foreground fallback.
-let channel151=null, interval151=null, eventTimer151=null, pending151=false, running151=null, again151=false, status151='Menyiapkan sinkronisasi…', lastTab151=null, lastActive151=null;
+// V0.15.2: owner-filtered Realtime notifications, coalesced sync, foreground fallback.
+let channel151=null, interval151=null, eventTimer151=null, pending151=false, running151=null, again151=false, status151='Menyiapkan sinkronisasi…', lastTab151=null, lastActive151=null, checking152=false, realtime152="Menghubungkan", timerEpoch152=0;
 const labelBase151=syncLabel15;
-syncLabel15=function(t){status151=t;labelBase151(t);let n=$('syncStatus15');if(n){n.style.color=/gagal|tertunda|Konflik/i.test(t)?'#9B3535':/Offline|menunggu|pembaruan/i.test(t)?'#8A651A':/selesai/i.test(t)?'#267344':'';}};
+syncLabel15=function(t){status151=t;labelBase151(t);let n=$('syncStatus15');if(n){n.style.color=/gagal|tertunda|Konflik/i.test(t)?'#9B3535':/Offline|menunggu|pembaruan|penghapusan/i.test(t)?'#8A651A':/selesai/i.test(t)?'#267344':'';}};
 const requestBase151=requestSync15;
 function safePull151(){return !activeId&&['home','history','pick'].includes(tab)&&!document.querySelector('dialog[open]');}
 requestSync15=function(pull=false){if(!account14||sync15Leaving)return Promise.resolve();if(running151){again151=true;pending151=pending151||pull;return running151}let u=account14;let job=(async()=>{do{again151=false;let canPull=safePull151()&&(pull||pending151);if(canPull)pending151=false;await requestBase151(canPull);if(pending151&&!safePull151()&&!/gagal|tertunda|Konflik|Offline/i.test(status151))syncLabel15('Pembaruan cloud menunggu — kembali ke Beranda untuk menerima');pull=false;}while(again151&&account14===u&&!sync15Leaving)})();running151=job;job.finally(()=>{if(running151===job)running151=null}).catch(()=>{});return job};
-function schedulePull151(){if(!account14||sync15Leaving)return;pending151=true;if(!safePull151()){if(!sync15Busy&&!/gagal|tertunda|Konflik|Offline/i.test(status151))syncLabel15('Pembaruan cloud menunggu — kembali ke Beranda untuk menerima');return}clearTimeout(eventTimer151);eventTimer151=setTimeout(()=>{if(document.visibilityState==='visible'&&navigator.onLine)requestSync15(true)},500)}
-function stop151(){clearInterval(interval151);clearTimeout(eventTimer151);interval151=null;pending151=false;again151=false;let ch=channel151;channel151=null;if(ch&&cloud14)Promise.resolve(cloud14.removeChannel(ch)).catch(()=>{});}
-function start151(user){stop151();let ch=cloud14.channel('modules-auto-'+user);channel151=ch;let receive=()=>{if(channel151===ch&&account14===user)schedulePull151()};for(let event of ['INSERT','UPDATE'])ch.on('postgres_changes',{event,schema:'public',table:'modules',filter:'owner_id=eq.'+user},receive);ch.subscribe(st=>{if(channel151===ch&&account14===user&&st==='SUBSCRIBED')schedulePull151()});interval151=setInterval(()=>{if(account14===user&&document.visibilityState==='visible'&&navigator.onLine){if(safePull151())requestSync15(true);else if(!sync15Busy&&pending151)syncLabel15('Pembaruan cloud menunggu — kembali ke Beranda untuk menerima')}},30000)}
+function schedulePull151(){if(!account14||sync15Leaving)return;pending151=true;if(!safePull151()){if(!sync15Busy&&!/gagal|tertunda|Konflik|Offline/i.test(status151))syncLabel15('Pembaruan cloud menunggu — kembali ke Beranda untuk menerima');return}if(eventTimer151)return;eventTimer151=setTimeout(()=>{eventTimer151=null;if(document.visibilityState==='visible'&&navigator.onLine)requestSync15(true)},500)}
+function stop151(){timerEpoch152++;realtime152='Menghubungkan';clearInterval(interval151);clearTimeout(eventTimer151);eventTimer151=null;interval151=null;pending151=false;again151=false;let ch=channel151;channel151=null;if(ch&&cloud14)Promise.resolve(cloud14.removeChannel(ch)).catch(()=>{});}
+// Lightweight polling is independent of Realtime. Only fetch full content when versions differ.
+async function poll152(user,epoch){
+ if(checking152||running151||sync15Busy||account14!==user||epoch!==timerEpoch152||sync15Leaving||!navigator.onLine||document.visibilityState!=='visible'||!safePull151())return;
+ checking152=true;
+ try{
+  if(!sync15Meta){await requestSync15(true);return}
+  let rows=[];for(let start=0;;start+=100){let page=checked14(await cloud14.from('modules').select('id,version').eq('owner_id',user).order('id').range(start,start+99));rows.push(...page);if(page.length<100)break;}
+  if(account14!==user||epoch!==timerEpoch152||!safePull151()||sync15Leaving)return;
+  let known=new Map(Object.values(sync15Meta||{}).map(m=>[m.rid,m.version]));
+  if(rows.some(r=>!known.has(r.id)||known.get(r.id)!==r.version)||pending151)await requestSync15(true);
+ }catch(e){if(account14===user&&epoch===timerEpoch152)syncLabel15('Pemeriksaan cloud tertunda: '+(e.message||e))}finally{checking152=false}
+}
+function showRealtime152(){let n=$('rtStatus152');if(n)n.textContent='Realtime: '+realtime152+' · cek otomatis 8 detik saat histori aktif';}
+function start151(user){
+ stop151();let epoch=timerEpoch152;
+ // Start fallback before attempting WebSocket subscription.
+ interval151=setInterval(()=>poll152(user,epoch),8000);
+ schedulePull151();
+ try{let ch=cloud14.channel('modules-auto-'+user);channel151=ch;
+ let receive=()=>{if(channel151===ch&&account14===user)schedulePull151()};
+ for(let event of ['INSERT','UPDATE'])ch.on('postgres_changes',{event,schema:'public',table:'modules',filter:'owner_id=eq.'+user},receive);
+ ch.subscribe(st=>{if(channel151!==ch||account14!==user)return;realtime152=st==='SUBSCRIBED'?'Terhubung':st==='CHANNEL_ERROR'||st==='TIMED_OUT'||st==='CLOSED'?'Cadangan otomatis aktif':'Menghubungkan';showRealtime152();if(st==='SUBSCRIBED')schedulePull151()});
+ }catch(e){realtime152='Cadangan otomatis aktif';showRealtime152()}
+}
 const enter151=enter14;enter14=async function(user){if(account14===user.id&&initialized)return;await enter151(user);if(account14===user.id&&initialized)start151(user.id)};
 const leave151=leave14;leave14=async function(){stop151();await leave151();status151='Menyiapkan sinkronisasi…';lastTab151=null;lastActive151=null};
-const render151=render;render=function(){render151();if(!initialized||!account14)return;syncLabel15(status151);let b=$('syncNow15');if(b){b.textContent='Sinkronkan';b.onclick=async()=>{if(activeId)await flushSave();await requestSync15(safePull151());if(activeId&&pending151)toast('Pembaruan dari perangkat lain diterapkan setelah kembali ke Beranda.')}}let moved=lastTab151!==tab||lastActive151!==activeId;lastTab151=tab;lastActive151=activeId;if(moved&&safePull151()&&!sync15Leaving)schedulePull151()};
+const render151=render;render=function(){render151();if(!initialized||!account14)return;syncLabel15(status151);let n=$('syncStatus15');if(n){let r=document.createElement('small');r.id='rtStatus152';r.style.cssText='display:block;flex-basis:100%;color:#666;font-size:11px';n.parentElement.append(r);showRealtime152()}let b=$('syncNow15');if(b){b.textContent='Sinkronkan';b.onclick=async()=>{if(activeId)await flushSave();await requestSync15(safePull151());if(activeId&&pending151)toast('Pembaruan dari perangkat lain diterapkan setelah kembali ke Beranda.')}}let moved=lastTab151!==tab||lastActive151!==activeId;lastTab151=tab;lastActive151=activeId;if(moved&&safePull151()&&!sync15Leaving)schedulePull151()};
 window.addEventListener('online',()=>{if(account14){pending151=true;requestSync15(safePull151())}});
 window.addEventListener('offline',()=>{if(account14)syncLabel15('Offline — perubahan yang berhasil disimpan tetap di perangkat')});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&account14){pending151=true;requestSync15(safePull151())}});
